@@ -11,7 +11,7 @@ Use when the user says to look at their reminders for an Instagram recipe and ad
 
 1. **Find the reminder.** Load the apple-reminders tools via ToolSearch (`apple-reminders reminders_tasks`), then call `reminders_tasks` with `action: read`, `search: "instagram"` (incomplete only). Reminders are typically titled "<Creator> on Instagram" with a truncated caption in the notes. If there are several, ask which one.
 
-2. **Get the URL.** The reminders tool does NOT return the URL field, and AppleScript against Reminders.app times out. Don't waste time on those. Instead:
+2. **Get the URL.** The reminders tool does NOT return the URL, and AppleScript doesn't either: `properties of reminder id "x-apple-reminder://<ID>"` works (look up by id; `whose` queries time out) but has no URL property, and the body is only the truncated caption. Don't spend time on those. Instead:
    - Ask the user for the link, or check where they said they put it (Obsidian daily note under `Daily/YYYY-MM-DD.md` or the "What to do with Free Time" note). Obsidian may not have synced; if the note on disk (`/Users/jameshart/workspace/Life's Musings`) lacks it, ask the user to paste the link.
    - Normalize `/reels/<id>/` to `/reel/<id>/`.
 
