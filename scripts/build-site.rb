@@ -29,6 +29,18 @@ recipe_files = Dir.glob(File.join(RECIPES_DIR, '*.cook'))
 # Generate HTML for each recipe
 recipes_data = []
 
+# When each .cook file was added to git (newest first, so the first hit wins).
+# Files not yet committed fall back to "now" below.
+committed_at = {}
+added_time = nil
+`git -C "#{RECIPES_DIR}" -c core.quotePath=false log --no-renames --diff-filter=A --format=@%ct --name-only -- .`.each_line(chomp: true) do |line|
+  if line.start_with?('@')
+    added_time = line[1..].to_i
+  elsif !line.empty?
+    committed_at[File.basename(line)] ||= added_time
+  end
+end
+
 recipe_files.each do |recipe_file|
   filename = File.basename(recipe_file, '.cook')
   output_file = File.join(OUTPUT_DIR, "#{filename}.html")
@@ -101,6 +113,7 @@ recipe_files.each do |recipe_file|
     'total_time' => metadata['cook time'] || metadata['time required'],
     'tags' => (metadata['tags'] || '').split(',').map(&:strip),
     'date_added' => metadata['date added'],
+    'committed_at' => committed_at.fetch("#{filename}.cook", Time.now.to_i),
     'type' => metadata['type'] || 'recipe'
   }
 end
@@ -121,8 +134,8 @@ end
 # Generate index page
 puts "Generating index.html..."
 
-# Sort recipes by most recently added first
-recipes_data.sort_by! { |r| r['date_added'] || '' }.reverse!
+# Sort recipes by most recently added first; same-day recipes by when they were committed
+recipes_data.sort_by! { |r| [r['date_added'].to_s, r['committed_at']] }.reverse!
 
 # Read index template
 index_template = File.read(File.join(TEMPLATES_DIR, 'index.html'))
