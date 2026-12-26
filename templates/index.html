@@ -115,6 +115,9 @@
 
       let activeType = null;
 
+      // Kept out of the default list; a search or the filter button shows them
+      const HIDDEN_TAG = "mom's recipes";
+
       function filter() {
         const q = input.value.trim().toLowerCase();
         const isIndex = /^\d+$/.test(q);
@@ -122,7 +125,7 @@
         cards.forEach(function (card) {
           const match = isIndex
             ? card.getAttribute('data-index') === q
-            : (!q || card.getAttribute('data-search').includes(q)) && (!activeType || card.getAttribute('data-type') === activeType);
+            : (q ? card.getAttribute('data-search').includes(q) : !card.getAttribute('data-search').includes(HIDDEN_TAG)) && (!activeType || card.getAttribute('data-type') === activeType);
           card.style.display = match ? '' : 'none';
           if (match) visible++;
         });
@@ -211,6 +214,8 @@
       }
 
       input.addEventListener('input', function () { filter(); syncChips(); });
+      filter();
+      syncChips();
     })();
     </script>
     <button class="scroll-btn scroll-btn-up" aria-label="Scroll up" onclick="window.scrollBy({top:-400,behavior:'smooth'})">&#x25B2;</button>
