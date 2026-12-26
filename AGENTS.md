@@ -43,7 +43,7 @@ Note: `cookies.txt` may expire — if yt-dlp fails with an auth error, the user 
 ```
 ruby scripts/import-cards.rb <folder or photos...>
 ```
-Transcribes each card with OpenAI and writes `recipes/<slug>.cook`, tagged `mom's recipes` (change with `--tag`) and `needs review`. The full-resolution card photo (WebP) and a small `-thumb.jpg` copy go in `recipes/cards/`, linked by the `card images` frontmatter field. Open questions are listed in `review notes`. When a person has checked a recipe against its card, change the `needs review` tag to `reviewed` and delete `review notes`; never do this on your own judgment. Working files and `review.html` are in `card-drafts/` (gitignored).
+Transcribes each card with OpenAI and writes `recipes/<slug>.cook`, tagged `mom's recipes` (change with `--tag`) and `needs review`. The card photo (WebP, 2000 pixels wide) and a small `-thumb.jpg` copy go in `recipes/cards/`, linked by the `card images` frontmatter field. `confidence` (`high`, `medium` or `low`) says how well the card could be read; searching the site for `low confidence` lists the iffy ones. Open questions are listed in `review notes`. When a person has checked a recipe against its card, change the `needs review` tag to `reviewed` and delete `review notes`; never do this on your own judgment. Working files and `review.html` are in `card-drafts/` (gitignored).
 
 ### Build the static site
 ```

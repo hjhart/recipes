@@ -6,7 +6,7 @@
 # Photos are read in filename order. Blank sides are ignored, and a written side
 # that carries on from the one before it is joined to it, so blank backs don't
 # need to be photographed. For each recipe this writes recipes/<slug>.cook, tagged
-# "needs review", and saves the card to recipes/cards/ at full resolution plus a
+# "needs review", and saves the card to recipes/cards/, 2000 pixels wide, plus a
 # small -thumb copy. Existing recipes are never overwritten. Cards that show a
 # phone number, address or email are held back, because the site is public.
 #
@@ -76,6 +76,10 @@ def ask(name, schema, content)
     res = Net::HTTP.start('api.openai.com', 443, use_ssl: true, read_timeout: 300) do |http|
       http.post('/v1/chat/completions', JSON.generate(body),
                 'Authorization' => "Bearer #{KEY}", 'Content-Type' => 'application/json')
+    end
+    if res.body.include?('insufficient_quota')
+      abort 'OpenAI is out of credit. Add some at https://platform.openai.com/settings/organization/billing/ ' \
+            'and run this again; photos already read are saved.'
     end
     raise IOError, "HTTP #{res.code}" if res.code.to_i == 429 || res.code.to_i >= 500
   rescue IOError, SystemCallError, Timeout::Error => e
@@ -188,6 +192,16 @@ RECIPES = object(recipes: { type: 'array', items: object(
   questions: STRINGS, possible_duplicate: NULLABLE
 ) })
 
+# How well the card could be read, from doubts found while transcribing. Things the
+# card simply leaves out (listed as questions) don't count against it.
+def confidence(body, notes)
+  doubts = body.scan('[?]').size
+  unsure_amounts = body.scan(/\{[^}]*\d[^}]*\}\[\?\]/).size
+  readings_differ = notes.any? { |n| n =~ /\AA second reading.*\d/ }
+  return 'low' if unsure_amounts >= 2 || doubts >= 3
+  doubts.positive? || readings_differ ? 'medium' : 'high'
+end
+
 def in_parallel(items, workers = 6)
   queue = Queue.new
   items.each_with_index { |item, i| queue << [item, i] }
@@ -295,8 +309,8 @@ rows = cards.zip(converted).map do |card, recipes|
     FileUtils.mkdir_p(CARDS_DIR)
     card.each do |s|
       full = File.join(sides_dir, "#{s['name']}.jpg")
-      # WebP keeps every pixel at a third of the JPEG size; GitHub Pages sites are limited to 1 GB.
-      run!('magick', full, '-quality', '88', File.join(CARDS_DIR, "#{s['name']}.webp"))
+      # About 250 KB each, still sharp enough to read; GitHub Pages sites are limited to 1 GB.
+      run!('magick', full, '-resize', '2000x2000>', '-quality', '80', File.join(CARDS_DIR, "#{s['name']}.webp"))
       run!('magick', full, '-resize', '1000x1000>', '-quality', '82', File.join(CARDS_DIR, "#{s['name']}-thumb.jpg"))
     end
   end
@@ -316,6 +330,7 @@ rows = cards.zip(converted).map do |card, recipes|
     checks << "Numbers not on the card: #{extra.join(', ')}" unless extra.empty?
     checks << "May already exist as \"#{r['possible_duplicate']}\"" if r['possible_duplicate']
     checks.uniq!
+    meta['confidence'] = confidence(r['body'], checks)
     meta['review notes'] = checks unless checks.empty?
     path = File.join(out, "#{slug}.cook")
     File.write(path, "#{YAML.dump(meta, line_width: -1)}---\n\n#{r['body'].strip}\n")
