@@ -25,10 +25,10 @@
   #photos img { flex: 1; min-height: 0; width: 100%; object-fit: contain; pointer-events: none; }
   #hint { margin: 0; padding: 8px; text-align: center; color: #6b7280; font-size: 15px; }
   #stamp { position: absolute; top: 40%; left: 50%; transform: translate(-50%, -50%) rotate(-8deg); padding: 8px 20px; border-radius: 14px; border: 5px solid; background: #fffe; font-size: 34px; font-weight: 800; white-space: nowrap; opacity: 0; pointer-events: none; }
-  #buttons { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 10px; }
-  #buttons button { border-radius: 18px; padding: 12px 4px; font-size: 18px; font-weight: 700; color: #fff; }
+  #buttons { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+  #buttons button { border-radius: 18px; padding: 12px 2px; font-size: 15px; white-space: nowrap; font-weight: 700; color: #fff; }
   #buttons span { display: block; font-size: 26px; line-height: 1.2; }
-  .no { background: #6b7280; } .love { background: #db2777; } .yes { background: #15803d; }
+  .no { background: #b91c1c; } .unknown { background: #6b7280; } .love { background: #db2777; } .yes { background: #15803d; }
   #buttons .was { outline: 4px solid #f59e0b; outline-offset: 2px; }
   #zoom { position: fixed; inset: 0; background: #000; overflow: auto; z-index: 5; }
   #zoom img { display: block; width: 200%; max-width: none; }
@@ -47,7 +47,8 @@
   <div id="bar"><div></div></div>
   <div id="stage"><article id="card"><h1></h1><div id="photos"></div><p id="hint">Tap the card to zoom in</p><div id="stamp"></div></article></div>
   <div id="buttons">
-    <button class="no" data-rate="no"><span>←</span>No idea</button>
+    <button class="no" data-rate="no"><span>←</span>No</button>
+    <button class="unknown" data-rate="unknown"><span>↓</span>Don't know</button>
     <button class="love" data-rate="love"><span>↑</span>Extra yes!</button>
     <button class="yes" data-rate="yes"><span>→</span>Yes</button>
   </div>
@@ -65,16 +66,24 @@
 </main>
 <script>
 const RECIPES = __RECIPES_JSON__;
-const KEY = 'mom-ratings-v1';
-const LABEL = { love: 'Extra yes!', yes: 'Yes', no: 'No idea' };
-const COLOR = { love: '#db2777', yes: '#15803d', no: '#6b7280' };
+const KEY = 'mom-ratings-v2', LOG_KEY = 'mom-log-v1';
+const LABEL = { love: 'Extra yes!', yes: 'Yes', no: 'No', unknown: "Don't know" };
+const COLOR = { love: '#db2777', yes: '#15803d', no: '#b91c1c', unknown: '#6b7280' };
 const $ = (s) => document.querySelector(s);
 const card = $('#card'), stamp = $('#stamp');
-let ratings = {}, i = 0, busy = false, drag = null;
-try { ratings = JSON.parse(localStorage.getItem(KEY)) || {}; } catch {}
+let ratings = {}, log = [], i = 0, busy = false, drag = null;
+try {
+  ratings = JSON.parse(localStorage.getItem(KEY));
+  if (!ratings) { // the first version's "no" meant "no idea"
+    ratings = JSON.parse(localStorage.getItem('mom-ratings-v1')) || {};
+    for (const slug in ratings) if (ratings[slug] === 'no') ratings[slug] = 'unknown';
+  }
+  log = JSON.parse(localStorage.getItem(LOG_KEY)) || [];
+} catch {}
+ratings ||= {};
 
 function save() {
-  try { localStorage.setItem(KEY, JSON.stringify(ratings)); } catch { $('#saved').hidden = false; }
+  try { localStorage.setItem(KEY, JSON.stringify(ratings)); localStorage.setItem(LOG_KEY, JSON.stringify(log)); } catch { $('#saved').hidden = false; }
 }
 const rated = () => RECIPES.filter((r) => ratings[r.slug]).length;
 const nextUnrated = (from) => {
@@ -87,6 +96,8 @@ const nextUnrated = (from) => {
 
 function show() {
   const r = RECIPES[i];
+  // When each card came up, so a voice recording can be matched to recipes later
+  log.push([Date.now(), r.slug]); save();
   $('#rate').hidden = false; $('#done').hidden = true;
   $('#card h1').textContent = r.title;
   $('#photos').replaceChildren(...r.images.map((src) => Object.assign(new Image(), { src, alt: '', draggable: false })));
@@ -109,7 +120,7 @@ function rate(value) {
   ratings[RECIPES[i].slug] = value; save();
   setStamp(value, 1);
   card.style.transition = 'transform .28s ease-in .12s';
-  card.style.transform = { no: 'translateX(-130%) rotate(-12deg)', yes: 'translateX(130%) rotate(12deg)', love: 'translateY(-130%)' }[value];
+  card.style.transform = { no: 'translateX(-130%) rotate(-12deg)', yes: 'translateX(130%) rotate(12deg)', love: 'translateY(-130%)', unknown: 'translateY(130%)' }[value];
   setTimeout(() => {
     busy = false;
     const next = nextUnrated(i + 1);
@@ -119,7 +130,7 @@ function rate(value) {
 }
 
 function pick(dx, dy) {
-  if (-dy > 90 && -dy > Math.abs(dx)) return 'love';
+  if (Math.abs(dy) > 90 && Math.abs(dy) > Math.abs(dx)) return dy < 0 ? 'love' : 'unknown';
   if (Math.abs(dx) > 80) return dx > 0 ? 'yes' : 'no';
   return null;
 }
@@ -130,8 +141,8 @@ card.addEventListener('pointerdown', (e) => {
 });
 card.addEventListener('pointermove', (e) => {
   if (!drag || e.pointerId !== drag.id) return;
-  const dx = e.clientX - drag.x, dy = Math.min(0, e.clientY - drag.y);
-  if (Math.hypot(dx, e.clientY - drag.y) > 8) drag.moved = true;
+  const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+  if (Math.hypot(dx, dy) > 8) drag.moved = true;
   card.style.transition = 'none';
   card.style.transform = `translate(${dx}px, ${dy}px) rotate(${dx / 25}deg)`;
   const value = pick(dx, dy);
@@ -156,17 +167,22 @@ $('#zoom button').onclick = () => { $('#zoom').hidden = true; };
 function results() {
   const group = (v) => RECIPES.filter((r) => (ratings[r.slug] || 'unrated') === v).map((r) => r.slug);
   const lines = [`Mom's recipe ratings: ${rated()} of ${RECIPES.length} rated`];
-  for (const [v, name] of [['love', 'EXTRA YES'], ['yes', 'YES'], ['no', 'NO IDEA'], ['unrated', 'NOT RATED']]) {
+  for (const [v, name] of [['love', 'EXTRA YES'], ['yes', 'YES'], ['no', 'NO'], ['unknown', "DON'T KNOW"], ['unrated', 'NOT RATED']]) {
     const list = group(v);
     lines.push('', `${name} (${list.length})`, ...list);
   }
+  lines.push('', 'WHEN EACH CARD CAME UP (local time)', ...log.map(([ms, slug]) => `${clock(ms)} ${slug}`));
   return lines.join('\n');
+}
+function clock(ms) {
+  const d = new Date(ms), two = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())} ${two(d.getHours())}:${two(d.getMinutes())}:${two(d.getSeconds())}`;
 }
 function finish() {
   const n = (v) => RECIPES.filter((r) => ratings[r.slug] === v).length;
   $('#rate').hidden = true; $('#done').hidden = false;
   $('#headline').textContent = rated() === RECIPES.length ? 'All done! 💌' : `${rated()} of ${RECIPES.length} so far`;
-  $('#tally').textContent = `${n('love')} extra yes, ${n('yes')} yes, ${n('no')} no idea`;
+  $('#tally').textContent = `${n('love')} extra yes, ${n('yes')} yes, ${n('no')} no, ${n('unknown')} don't know`;
   $('#resume').hidden = rated() === RECIPES.length;
   $('#share').hidden = !navigator.share;
   $('#text').value = results();
@@ -179,16 +195,15 @@ $('#copy').onclick = async () => {
   setTimeout(() => { $('#copy').textContent = 'Copy results'; }, 2500);
 };
 $('#resume').onclick = () => { i = Math.max(0, nextUnrated(i)); show(); };
-$('#reset').onclick = () => { if (confirm('Clear every answer?')) { ratings = {}; save(); i = 0; show(); } };
+$('#reset').onclick = () => { if (confirm('Clear every answer?')) { ratings = {}; log = []; save(); i = 0; show(); } };
 $('#finish').onclick = finish;
 $('#undo').onclick = () => { if (!busy && i > 0) { i--; show(); } };
 document.querySelectorAll('[data-rate]').forEach((b) => { b.onclick = () => rate(b.dataset.rate); });
 document.addEventListener('keydown', (e) => {
-  const value = { ArrowLeft: 'no', ArrowRight: 'yes', ArrowUp: 'love' }[e.key];
+  const value = { ArrowLeft: 'no', ArrowRight: 'yes', ArrowUp: 'love', ArrowDown: 'unknown' }[e.key];
   if (value && !e.repeat && !$('#rate').hidden && $('#zoom').hidden) { e.preventDefault(); rate(value); }
 });
 
-save();
 const first = nextUnrated(0);
 if (first < 0) finish(); else { i = first; show(); }
 </script>
