@@ -173,7 +173,7 @@ recipe_cards = recipes_data.each_with_index.map do |recipe, i|
     overlay_color = is_idea ? 'from-teal-400/40' : 'from-orange-400/40'
     <<~IMG
       <div class="h-48 bg-gray-100 overflow-hidden relative">
-          <img src="#{recipe['image']}" alt="#{recipe['title']}" loading="lazy" class="w-full h-full object-cover hover:scale-110 transition-transform duration-300">
+          <img src="#{recipe['image']}" alt="#{CGI.escapeHTML(recipe['title'])}" loading="lazy" class="w-full h-full object-cover hover:scale-110 transition-transform duration-300">
           <div class="absolute inset-x-0 top-0 h-20 bg-gradient-to-b #{overlay_color} to-transparent pointer-events-none"></div>
           #{ai_badge_html}
       </div>
@@ -209,7 +209,7 @@ recipe_cards = recipes_data.each_with_index.map do |recipe, i|
   search_text = [recipe['title'], recipe['author'], tags.join(' '), (i + 1).to_s.rjust(3, '0')].compact.join(' ').downcase
 
   <<~HTML
-    <a href="#{recipe['filename']}.html" data-search="#{search_text}" data-type="#{recipe['type']}" data-date="#{recipe['date_added'] || ''}" class="bg-white rounded-2xl shadow-lg overflow-hidden hover:shadow-xl transition-all hover:scale-[1.02] recipe-card flex flex-col">
+    <a href="#{recipe['filename']}.html" data-search="#{CGI.escapeHTML(search_text)}" data-type="#{recipe['type']}" data-date="#{recipe['date_added'] || ''}" class="bg-white rounded-2xl shadow-lg overflow-hidden hover:shadow-xl transition-all hover:scale-[1.02] recipe-card flex flex-col">
         #{image_html.strip}
             #{idea_badge_html}
             <h2 class="font-bold text-lg text-gray-800 mb-1">#{recipe['title']}</h2>
