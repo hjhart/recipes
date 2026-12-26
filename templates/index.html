@@ -214,6 +214,9 @@
       }
 
       input.addEventListener('input', function () { filter(); syncChips(); });
+      // Links can open a search or tag directly, e.g. index.html?q=mom's+recipes
+      const linkedSearch = new URLSearchParams(window.location.search).get('q');
+      if (linkedSearch) input.value = linkedSearch;
       filter();
       syncChips();
     })();

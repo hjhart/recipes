@@ -88,7 +88,7 @@ recipe_files.each do |recipe_file|
 
   # Show the original recipe card and anything still to be checked against it
   card_images = metadata['card images'].to_s.split(',').map(&:strip).reject(&:empty?)
-  card_thumbs = card_images.map { |f| f.sub(/\.jpg\z/, '-thumb.jpg') }
+  card_thumbs = card_images.map { |f| f.sub(/\.webp\z/, '-thumb.jpg') }
   card_html = +''
   unless card_images.empty?
     photos = card_images.map do |f|

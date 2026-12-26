@@ -28,13 +28,14 @@ require 'yaml'
 
 ROOT = File.expand_path('..', __dir__)
 opts = { tag: "mom's recipes", model: 'gpt-6.3-astra', batch: Date.today.to_s, force: false,
-         drafts_only: false, include_private: false }
+         drafts_only: false, join: [], include_private: false }
 OptionParser.new do |o|
   o.banner = 'Usage: import-cards.rb [options] <folder or photos...>'
   o.on('--tag TAG', "Tag for every recipe (default: #{opts[:tag]})") { |v| opts[:tag] = v }
   o.on('--model MODEL', "OpenAI model (default: #{opts[:model]})") { |v| opts[:model] = v }
   o.on('--batch NAME', 'Output folder name (default: today)') { |v| opts[:batch] = v }
   o.on('--drafts-only', 'Do not write to recipes/') { opts[:drafts_only] = true }
+  o.on('--join FRONT+BACK', 'Treat two photos as one card, e.g. IMG_1+IMG_2 (repeatable)') { |v| opts[:join] << v.split('+') }
   o.on('--include-private', 'Import cards that show contact details too') { opts[:include_private] = true }
   o.on('--force', 'Ignore cached transcriptions') { opts[:force] = true }
 end.parse!
@@ -128,16 +129,21 @@ TRANSCRIBE = <<~PROMPT
   - List each uncertain item once, as a short note naming the recipe line it is on.
   - Ignore stains, show-through, printed rules and anything outside the card.
   - blank: true if there is no writing on this side.
-  - upside_down: true if the writing is upside down in the photo.
+  - turn: how the photo must be turned for the recipe text to read upright: "none", "clockwise" (the text now
+    runs from bottom to top), "counterclockwise" (it runs from top to bottom), or "half" (it is upside down).
+    If text runs in several directions, go by the recipe itself, not a title or note.
+  - title_upside_down: true if the first title or line of handwriting is upside down in the photo.
   - private: any phone numbers, street addresses or email addresses on this side. Empty if none.
   - starts_recipe: true if this side begins with a recipe title; false if it carries on from another side.
 PROMPT
-SIDE = object(blank: { type: 'boolean' }, upside_down: { type: 'boolean' }, starts_recipe: { type: 'boolean' },
+SIDE = object(blank: { type: 'boolean' }, turn: { type: 'string', enum: %w[none clockwise counterclockwise half] },
+              title_upside_down: { type: 'boolean' }, starts_recipe: { type: 'boolean' },
               text: STR, uncertain: STRINGS, private: STRINGS)
 
 # "1½" and "1 1/2" should compare equal, and Cooklang needs the plain form.
 def plain_fractions(text)
-  text.gsub(/(\d)?\s*([\u00BC-\u00BE\u2150-\u215E])/) { "#{"#{$1} " if $1}#{$2.unicode_normalize(:nfkc)}" }.tr("\u2044", '/')
+  text.gsub(/(\d) *(?=[\u00BC-\u00BE\u2150-\u215E])/, '\1 ')
+      .gsub(/[\u00BC-\u00BE\u2150-\u215E]/) { |c| c.unicode_normalize(:nfkc) }.tr("\u2044", '/')
 end
 
 # Lines of the second reading that the first one doesn't have, ignoring case,
@@ -152,16 +158,21 @@ end
 def convert_prompt(text, titles, tags)
   <<~PROMPT
     Convert this recipe card transcription into Cooklang. A card can hold more than one recipe; return each separately.
+    But a frosting, topping, crust or sauce that goes with the main recipe on the card belongs in that same recipe,
+    as its own section starting with a line such as "== Frosting ==". The back may be an unrelated recipe.
+    title: as on the card, without temperatures, times or notes to self. If there is none, give a short plain
+    description of the dish and say in questions that the card has no title.
 
     Never add information that isn't on the card: no invented steps, quantities, temperatures, times or servings.
     - body: prose paragraphs separated by blank lines, keeping the card's wording. Normal sentence case is fine,
       and obvious abbreviations may be spelled out (C = cup, BP = baking powder).
-    - Ingredients inline as @name{quantity%unit}, e.g. @sugar{3/4%cup}, @eggs{2}; with no quantity, @name{}.
+    - Ingredients inline as @name{quantity%unit}, e.g. @sugar{3/4%cup}, @eggs{2}; with no quantity, @name{} (never a unit on its own).
       Give the quantity only the first time. Cookware as #loaf pan{}. Times as ~{45%minutes}.
     - Every listed ingredient must appear. If the method never mentions one, or there is no method, list those
       ingredients in a plain opening paragraph such as "@sugar{1%cup}, @butter{1/2%cup}." Do not write a method.
     - Keep any [?] markers outside the braces, right after the item.
-    - author: only a person credited on the card, otherwise null. servings: a single number if written, otherwise null.
+    - author: only a person credited on the card, otherwise null. servings: how many people it serves, if written, as a single
+      number (the higher end of a range); null for yields such as one pie or 3 dozen cookies.
     - tags: one to three, chosen from: #{tags.join(', ')}
     - questions: anything ambiguous a person should check, such as a missing quantity or one amount that may
       apply to several ingredients. Leave out words marked [?], which are already noted elsewhere. Empty if none.
@@ -218,7 +229,8 @@ sides = in_parallel(photos) do |photo|
     side['uncertain'] += differences(side['text'], second['text'])
     # Doubts raised only by the second reading still count.
     side['uncertain'] += second['uncertain'] if side['uncertain'].empty?
-    run!('magick', image, '-rotate', '180', '-quality', '95', image) if side['upside_down'] && !side['blank']
+    degrees = { 'clockwise' => '90', 'half' => '180', 'counterclockwise' => '270' }[side['turn']]
+    run!('magick', image, '-rotate', degrees, '-quality', '95', image) if degrees && !side['blank']
     File.write(cache, JSON.pretty_generate(side))
   end
   side = JSON.parse(File.read(cache)).merge('name' => name)
@@ -226,14 +238,25 @@ sides = in_parallel(photos) do |photo|
   side
 end
 
-# 2. Join continuation sides to the card before them.
+# 2. Pair backs with fronts. A side is the back of the one just before it if it
+# has no title of its own, or if it is upside down (cards get flipped over their
+# long edge). A card has two sides at most, and a blank back completes one.
 warnings = []
-cards = sides.reject { |s| s['blank'] }.each_with_object([]) do |side, all|
-  if side['starts_recipe'] || all.empty?
-    warnings << "#{side['name']} looks like a back with no front before it" unless side['starts_recipe']
-    all << [side]
+cards = []
+open_card = false
+sides.each do |side|
+  if side['blank']
+    open_card = false
+    next
+  end
+  joined = opts[:join].any? { |a, b| b == side['name'] && cards.last&.last&.fetch('name') == a }
+  if joined || (open_card && (!side['starts_recipe'] || side['title_upside_down'] || side['turn'] == 'half'))
+    cards.last << side
+    open_card = false
   else
-    all.last << side
+    warnings << "#{side['name']} has no title and no front before it" unless side['starts_recipe']
+    cards << [side]
+    open_card = true
   end
 end
 
@@ -251,20 +274,20 @@ Dir[File.join(out, '*.cook')].each { |f| File.delete(f) }
 converted = in_parallel(cards) do |card|
   cache = File.join(sides_dir, "#{card.map { |s| s['name'] }.join('+')}.recipes.json")
   if opts[:force] || !File.exist?(cache)
-    text = card.map { |s| s['text'] }.join("\n\n")
+    text = card.map { |s| s['text'] }.join("\n\n--- BACK OF CARD ---\n\n")
     File.write(cache, JSON.pretty_generate(ask('recipes', RECIPES, convert_prompt(text, titles, tags))))
   end
   JSON.parse(File.read(cache))['recipes']
 end
-imported = existing.map { |m| m['card images'] }.compact
+imported = existing.flat_map { |m| m['card images'].to_s.split(', ') }
 
 used = {}
 rows = cards.zip(converted).map do |card, recipes|
   text = card.map { |s| s['text'] }.join("\n")
-  card_images = card.map { |s| "cards/#{s['name']}.jpg" }.join(', ')
+  card_images = card.map { |s| "cards/#{s['name']}.webp" }.join(', ')
   private_info = card.flat_map { |s| s['private'] }
   status = if opts[:drafts_only] then 'draft only'
-           elsif imported.include?(card_images) then 'already imported, left alone'
+           elsif card.any? { |s| imported.include?("cards/#{s['name']}.webp") } then 'already imported, left alone'
            elsif private_info.any? && !opts[:include_private] then "HELD BACK, shows contact details: #{private_info.join(', ')}"
            else 'imported'
            end
@@ -272,7 +295,8 @@ rows = cards.zip(converted).map do |card, recipes|
     FileUtils.mkdir_p(CARDS_DIR)
     card.each do |s|
       full = File.join(sides_dir, "#{s['name']}.jpg")
-      FileUtils.cp(full, CARDS_DIR)
+      # WebP keeps every pixel at a third of the JPEG size; GitHub Pages sites are limited to 1 GB.
+      run!('magick', full, '-quality', '88', File.join(CARDS_DIR, "#{s['name']}.webp"))
       run!('magick', full, '-resize', '1000x1000>', '-quality', '82', File.join(CARDS_DIR, "#{s['name']}-thumb.jpg"))
     end
   end
@@ -301,7 +325,7 @@ rows = cards.zip(converted).map do |card, recipes|
     else
       checks << "NOT IMPORTED, Cooklang error: #{err.strip}"
     end
-    { slug: slug, checks: checks, cook: File.read(path), status: status }
+    { slug: slug, checks: checks, cook: File.read(path), status: parsed.success? ? status : 'FAILED' }
   end
   { card: card, drafts: drafts }
 end
