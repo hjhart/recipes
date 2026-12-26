@@ -157,6 +157,8 @@
         if (cards.length === 0) return;
         input.value = '';
         filter();
+        syncChips();
+        syncUrl(true);
         const visible = cards.filter(function(c) { return c.style.display !== 'none'; });
         for (var i = visible.length - 1; i > 0; i--) {
           var j = Math.floor(Math.random() * (i + 1));
@@ -172,6 +174,7 @@
         filter();
         input.focus();
         syncChips();
+        syncUrl(true);
       };
 
       window.toggleFilter = function (btn, tag) {
@@ -182,6 +185,7 @@
         }
         filter();
         syncChips();
+        syncUrl(true);
         input.blur();
       };
 
@@ -189,6 +193,7 @@
         activeType = activeType === type ? null : type;
         filter();
         syncChips();
+        syncUrl(true);
       };
 
       function syncChips() {
@@ -213,12 +218,30 @@
         });
       }
 
-      input.addEventListener('input', function () { filter(); syncChips(); });
-      // Links can open a search or tag directly, e.g. index.html?q=mom's+recipes
-      const linkedSearch = new URLSearchParams(window.location.search).get('q');
-      if (linkedSearch) input.value = linkedSearch;
-      filter();
-      syncChips();
+      // Keep the address shareable: it always opens the current search and filters,
+      // e.g. index.html?q=mom%27s+recipes. Taps add a Back step; typing doesn't.
+      function syncUrl(addStep) {
+        const params = new URLSearchParams();
+        const q = input.value.trim();
+        if (q) params.set('q', q);
+        if (activeType) params.set('type', activeType);
+        const query = params.toString();
+        const url = window.location.pathname + (query ? '?' + query : '');
+        if (url === window.location.pathname + window.location.search) return;
+        history[addStep ? 'pushState' : 'replaceState'](null, '', url);
+      }
+
+      function loadUrl() {
+        const params = new URLSearchParams(window.location.search);
+        input.value = params.get('q') || '';
+        activeType = params.get('type');
+        filter();
+        syncChips();
+      }
+
+      input.addEventListener('input', function () { filter(); syncChips(); syncUrl(false); });
+      window.addEventListener('popstate', loadUrl);
+      loadUrl();
     })();
     </script>
     <button class="scroll-btn scroll-btn-up" aria-label="Scroll up" onclick="window.scrollBy({top:-400,behavior:'smooth'})">&#x25B2;</button>
