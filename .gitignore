@@ -4,3 +4,4 @@ notion-export/
 .env
 .shopping_list.txt
 logs/
+card-drafts/
