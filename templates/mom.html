@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>Mom's Recipe Picks</title>
+<style>
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { height: 100%; margin: 0; }
+  body { font-family: -apple-system, system-ui, sans-serif; background: #fff7ed; color: #1f2937; overflow: hidden; overscroll-behavior: none; }
+  [hidden] { display: none !important; }
+  button { font: inherit; border: 0; cursor: pointer; touch-action: manipulation; }
+  #rate { height: 100dvh; display: flex; flex-direction: column; padding: max(10px, env(safe-area-inset-top)) 14px max(14px, env(safe-area-inset-bottom)); max-width: 760px; margin: 0 auto; }
+  header { display: flex; justify-content: space-between; align-items: center; min-height: 44px; }
+  header button { background: none; color: #c2410c; font-weight: 600; font-size: 17px; padding: 10px 6px; }
+  header button:disabled { opacity: .3; }
+  #count { color: #6b7280; font-variant-numeric: tabular-nums; }
+  #bar { height: 5px; border-radius: 5px; background: #fed7aa; overflow: hidden; }
+  #bar div { height: 100%; background: #f97316; width: 0; }
+  #stage { flex: 1; min-height: 0; position: relative; margin: 12px 0; }
+  #card { position: absolute; inset: 0; background: #fff; border-radius: 22px; box-shadow: 0 8px 28px #0002; display: flex; flex-direction: column; overflow: hidden; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+  #card h1 { margin: 0; padding: 14px 18px 10px; font-size: 27px; line-height: 1.15; text-align: center; }
+  #photos { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 6px; padding: 0 8px; }
+  #photos img { flex: 1; min-height: 0; width: 100%; object-fit: contain; pointer-events: none; }
+  #hint { margin: 0; padding: 8px; text-align: center; color: #6b7280; font-size: 15px; }
+  #stamp { position: absolute; top: 40%; left: 50%; transform: translate(-50%, -50%) rotate(-8deg); padding: 8px 20px; border-radius: 14px; border: 5px solid; background: #fffe; font-size: 34px; font-weight: 800; white-space: nowrap; opacity: 0; pointer-events: none; }
+  #buttons { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 10px; }
+  #buttons button { border-radius: 18px; padding: 12px 4px; font-size: 18px; font-weight: 700; color: #fff; }
+  #buttons span { display: block; font-size: 26px; line-height: 1.2; }
+  .no { background: #6b7280; } .love { background: #db2777; } .yes { background: #15803d; }
+  #buttons .was { outline: 4px solid #f59e0b; outline-offset: 2px; }
+  #zoom { position: fixed; inset: 0; background: #000; overflow: auto; z-index: 5; }
+  #zoom img { display: block; width: 200%; max-width: none; }
+  #zoom button { position: fixed; top: max(12px, env(safe-area-inset-top)); right: 12px; background: #fff; border-radius: 99px; padding: 12px 20px; font-weight: 700; font-size: 18px; }
+  #done { height: 100dvh; overflow: auto; padding: max(24px, env(safe-area-inset-top)) 20px 40px; max-width: 640px; margin: 0 auto; }
+  #done > button { display: block; width: 100%; border-radius: 16px; padding: 16px; font-size: 19px; font-weight: 700; margin: 12px 0; background: #fff; color: #c2410c; border: 2px solid #fdba74; }
+  #done > button.main { background: #ea580c; color: #fff; border: 0; }
+  #done > button.quiet { background: none; border: 0; color: #6b7280; font-size: 16px; }
+  textarea { width: 100%; height: 200px; font: 14px ui-monospace, monospace; border: 1px solid #fdba74; border-radius: 12px; padding: 10px; }
+  #saved { color: #b91c1c; font-weight: 600; }
+</style>
+</head>
+<body>
+<main id="rate" hidden>
+  <header><button id="undo">↩ Back</button><span id="count"></span><button id="finish">Results</button></header>
+  <div id="bar"><div></div></div>
+  <div id="stage"><article id="card"><h1></h1><div id="photos"></div><p id="hint">Tap the card to zoom in</p><div id="stamp"></div></article></div>
+  <div id="buttons">
+    <button class="no" data-rate="no"><span>←</span>No idea</button>
+    <button class="love" data-rate="love"><span>↑</span>Extra yes!</button>
+    <button class="yes" data-rate="yes"><span>→</span>Yes</button>
+  </div>
+</main>
+<div id="zoom" hidden><div></div><button>Close</button></div>
+<main id="done" hidden>
+  <h1 id="headline"></h1>
+  <p id="tally"></p>
+  <button class="main" id="share">Send results</button>
+  <button id="copy">Copy results</button>
+  <button id="resume">Keep going</button>
+  <p id="saved" hidden>This browser isn't saving answers. Send the results before closing this page.</p>
+  <textarea id="text" readonly aria-label="Results"></textarea>
+  <button class="quiet" id="reset">Clear all answers and start over</button>
+</main>
+<script>
+const RECIPES = __RECIPES_JSON__;
+const KEY = 'mom-ratings-v1';
+const LABEL = { love: 'Extra yes!', yes: 'Yes', no: 'No idea' };
+const COLOR = { love: '#db2777', yes: '#15803d', no: '#6b7280' };
+const $ = (s) => document.querySelector(s);
+const card = $('#card'), stamp = $('#stamp');
+let ratings = {}, i = 0, busy = false, drag = null;
+try { ratings = JSON.parse(localStorage.getItem(KEY)) || {}; } catch {}
+
+function save() {
+  try { localStorage.setItem(KEY, JSON.stringify(ratings)); } catch { $('#saved').hidden = false; }
+}
+const rated = () => RECIPES.filter((r) => ratings[r.slug]).length;
+const nextUnrated = (from) => {
+  for (let n = 0; n < RECIPES.length; n++) {
+    const at = (from + n) % RECIPES.length;
+    if (!ratings[RECIPES[at].slug]) return at;
+  }
+  return -1;
+};
+
+function show() {
+  const r = RECIPES[i];
+  $('#rate').hidden = false; $('#done').hidden = true;
+  $('#card h1').textContent = r.title;
+  $('#photos').replaceChildren(...r.images.map((src) => Object.assign(new Image(), { src, alt: '', draggable: false })));
+  $('#count').textContent = `${i + 1} of ${RECIPES.length}`;
+  $('#bar div').style.width = `${100 * rated() / RECIPES.length}%`;
+  $('#undo').disabled = i === 0;
+  document.querySelectorAll('[data-rate]').forEach((b) => b.classList.toggle('was', ratings[r.slug] === b.dataset.rate));
+  card.style.transition = 'none'; card.style.transform = ''; stamp.style.opacity = 0;
+  RECIPES.slice(i + 1, i + 6).forEach((n) => n.images.forEach((src) => { new Image().src = src; }));
+}
+
+function setStamp(rate, opacity) {
+  stamp.style.opacity = opacity;
+  if (rate) { stamp.textContent = LABEL[rate]; stamp.style.color = COLOR[rate]; }
+}
+
+function rate(value) {
+  if (busy) return;
+  busy = true;
+  ratings[RECIPES[i].slug] = value; save();
+  setStamp(value, 1);
+  card.style.transition = 'transform .28s ease-in .12s';
+  card.style.transform = { no: 'translateX(-130%) rotate(-12deg)', yes: 'translateX(130%) rotate(12deg)', love: 'translateY(-130%)' }[value];
+  setTimeout(() => {
+    busy = false;
+    const next = nextUnrated(i + 1);
+    if (next < 0) return finish();
+    i = next; show();
+  }, 420);
+}
+
+function pick(dx, dy) {
+  if (-dy > 90 && -dy > Math.abs(dx)) return 'love';
+  if (Math.abs(dx) > 80) return dx > 0 ? 'yes' : 'no';
+  return null;
+}
+card.addEventListener('pointerdown', (e) => {
+  if (busy || drag || !e.isPrimary) return;
+  drag = { id: e.pointerId, x: e.clientX, y: e.clientY, moved: false };
+  try { card.setPointerCapture(e.pointerId); } catch {}
+});
+card.addEventListener('pointermove', (e) => {
+  if (!drag || e.pointerId !== drag.id) return;
+  const dx = e.clientX - drag.x, dy = Math.min(0, e.clientY - drag.y);
+  if (Math.hypot(dx, e.clientY - drag.y) > 8) drag.moved = true;
+  card.style.transition = 'none';
+  card.style.transform = `translate(${dx}px, ${dy}px) rotate(${dx / 25}deg)`;
+  const value = pick(dx, dy);
+  setStamp(value, value ? 1 : 0);
+});
+card.addEventListener('pointerup', (e) => {
+  if (!drag || e.pointerId !== drag.id) return;
+  const { x, y, moved } = drag; drag = null;
+  const value = pick(e.clientX - x, e.clientY - y);
+  if (value) return rate(value);
+  card.style.transition = 'transform .2s'; card.style.transform = ''; stamp.style.opacity = 0;
+  if (!moved) zoom();
+});
+card.addEventListener('pointercancel', () => { drag = null; card.style.transform = ''; stamp.style.opacity = 0; });
+
+function zoom() {
+  $('#zoom div').replaceChildren(...RECIPES[i].images.map((src) => Object.assign(new Image(), { src, alt: '' })));
+  $('#zoom').hidden = false; $('#zoom').scrollTo(0, 0);
+}
+$('#zoom button').onclick = () => { $('#zoom').hidden = true; };
+
+function results() {
+  const group = (v) => RECIPES.filter((r) => (ratings[r.slug] || 'unrated') === v).map((r) => r.slug);
+  const lines = [`Mom's recipe ratings: ${rated()} of ${RECIPES.length} rated`];
+  for (const [v, name] of [['love', 'EXTRA YES'], ['yes', 'YES'], ['no', 'NO IDEA'], ['unrated', 'NOT RATED']]) {
+    const list = group(v);
+    lines.push('', `${name} (${list.length})`, ...list);
+  }
+  return lines.join('\n');
+}
+function finish() {
+  const n = (v) => RECIPES.filter((r) => ratings[r.slug] === v).length;
+  $('#rate').hidden = true; $('#done').hidden = false;
+  $('#headline').textContent = rated() === RECIPES.length ? 'All done! 💌' : `${rated()} of ${RECIPES.length} so far`;
+  $('#tally').textContent = `${n('love')} extra yes, ${n('yes')} yes, ${n('no')} no idea`;
+  $('#resume').hidden = rated() === RECIPES.length;
+  $('#share').hidden = !navigator.share;
+  $('#text').value = results();
+}
+$('#share').onclick = () => navigator.share({ text: results() }).catch(() => {});
+$('#copy').onclick = async () => {
+  let ok = true;
+  try { await navigator.clipboard.writeText(results()); } catch { $('#text').select(); ok = document.execCommand('copy'); }
+  $('#copy').textContent = ok ? 'Copied ✓' : 'Select the text below and copy it';
+  setTimeout(() => { $('#copy').textContent = 'Copy results'; }, 2500);
+};
+$('#resume').onclick = () => { i = Math.max(0, nextUnrated(i)); show(); };
+$('#reset').onclick = () => { if (confirm('Clear every answer?')) { ratings = {}; save(); i = 0; show(); } };
+$('#finish').onclick = finish;
+$('#undo').onclick = () => { if (!busy && i > 0) { i--; show(); } };
+document.querySelectorAll('[data-rate]').forEach((b) => { b.onclick = () => rate(b.dataset.rate); });
+document.addEventListener('keydown', (e) => {
+  const value = { ArrowLeft: 'no', ArrowRight: 'yes', ArrowUp: 'love' }[e.key];
+  if (value && !e.repeat && !$('#rate').hidden && $('#zoom').hidden) { e.preventDefault(); rate(value); }
+});
+
+save();
+const first = nextUnrated(0);
+if (first < 0) finish(); else { i = first; show(); }
+</script>
+</body>
+</html>

@@ -45,6 +45,9 @@ ruby scripts/import-cards.rb <folder or photos...>
 ```
 Transcribes each card with OpenAI and writes `recipes/<slug>.cook`, tagged `mom's recipes` (change with `--tag`) and `needs review`. The card photo (WebP, 2000 pixels wide) and a small `-thumb.jpg` copy go in `recipes/cards/`, linked by the `card images` frontmatter field. `confidence` (`high`, `medium` or `low`) says how well the card could be read; searching the site for `low confidence` lists the iffy ones. Open questions are listed in `review notes`. When a person has checked a recipe against its card, change the `needs review` tag to `reviewed` and delete `review notes`; never do this on your own judgment. Working files and `review.html` are in `card-drafts/` (gitignored).
 
+### Rate mom's recipes
+`templates/mom.html` builds to `docs/mom.html`, a phone page for swiping through the card photos: left = no idea, right = yes, up = extra yes. Answers stay in that phone's browser until someone sends or copies the results, a text list of recipe slugs under `EXTRA YES`, `YES`, `NO IDEA` and `NOT RATED`. When given that text, record it as `mom rating: love`, `yes` or `no` in each recipe's frontmatter and leave unrated recipes alone.
+
 ### Build the static site
 ```
 ./scripts/build-site.rb

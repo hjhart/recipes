@@ -132,6 +132,7 @@ recipe_files.each do |recipe_file|
     'author' => metadata['author'],
     'image' => image,
     'ai_image' => metadata['ai_image'],
+    'card_images' => card_images,
     'servings' => metadata['servings'],
     'total_time' => metadata['cook time'] || metadata['time required'],
     'tags' => (metadata['tags'] || '').split(',').map(&:strip),
@@ -227,6 +228,14 @@ index_html = index_template.gsub(/{% for recipe_info in recipes %}.*{% endfor %}
 
 # Write index.html
 File.write(File.join(OUTPUT_DIR, 'index.html'), index_html)
+
+# Generate the swipe page for rating mom's recipes, in the order the cards were photographed
+mom_recipes = recipes_data.select { |r| r['tags'].include?("mom's recipes") && !r['card_images'].empty? }
+                          .sort_by { |r| [r['card_images'].min, r['filename']] }
+                          .map { |r| { slug: r['filename'], title: r['title'], images: r['card_images'] } }
+mom_html = File.read(File.join(TEMPLATES_DIR, 'mom.html'))
+               .sub('__RECIPES_JSON__') { JSON.generate(mom_recipes).gsub('</', '<\\/') }
+File.write(File.join(OUTPUT_DIR, 'mom.html'), mom_html)
 
 puts "\n✅ Site generated successfully in #{OUTPUT_DIR}/"
 puts "📝 Generated #{recipes_data.length} recipe pages"
