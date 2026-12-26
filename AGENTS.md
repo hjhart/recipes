@@ -39,6 +39,12 @@ Two things to handle after the script runs:
 
 Note: `cookies.txt` may expire — if yt-dlp fails with an auth error, the user will need to re-export Instagram cookies from Firefox.
 
+### Import photos of handwritten recipe cards
+```
+ruby scripts/import-cards.rb <folder or photos...>
+```
+Transcribes each card with OpenAI and writes `recipes/<slug>.cook`, tagged `mom's recipes` (change with `--tag`) and `needs review`. The full-resolution card photo and a `-thumb` copy go in `recipes/cards/`, linked by the `card images` frontmatter field. Open questions are listed in `review notes`. When a person has checked a recipe against its card, change the `needs review` tag to `reviewed` and delete `review notes`; never do this on your own judgment. Working files and `review.html` are in `card-drafts/` (gitignored).
+
 ### Build the static site
 ```
 ./scripts/build-site.rb

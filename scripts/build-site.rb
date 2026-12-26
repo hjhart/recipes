@@ -23,6 +23,10 @@ Dir.glob(File.join(RECIPES_DIR, '*.{jpg,jpeg,png,webp}')).each do |img|
   FileUtils.cp(img, File.join(OUTPUT_DIR, File.basename(img)))
 end
 
+# Copy photos of the original recipe cards (written by scripts/import-cards.rb)
+cards_dir = File.join(RECIPES_DIR, 'cards')
+FileUtils.cp_r(cards_dir, OUTPUT_DIR) if Dir.exist?(cards_dir)
+
 # Find all .cook files
 recipe_files = Dir.glob(File.join(RECIPES_DIR, '*.cook'))
 
@@ -82,6 +86,24 @@ recipe_files.each do |recipe_file|
   end
   html_output = html_output.gsub('<!-- __IMAGE_HTML__ -->', image_html) if html_output
 
+  # Show the original recipe card and anything still to be checked against it
+  card_images = metadata['card images'].to_s.split(',').map(&:strip).reject(&:empty?)
+  card_thumbs = card_images.map { |f| f.sub(/\.jpg\z/, '-thumb.jpg') }
+  card_html = +''
+  unless card_images.empty?
+    photos = card_images.map do |f|
+      src = CGI.escapeHTML(f)
+      %(<a href="#{src}" target="_blank"><img src="#{src}" alt="Original recipe card for #{CGI.escapeHTML(display_title)}" loading="lazy" class="rounded-xl shadow-lg w-full h-auto"></a>)
+    end
+    card_html << %(<div class="mb-12"><h2 class="text-xl font-bold mb-4 text-gray-800">Original card</h2><div class="grid md:grid-cols-2 gap-6">#{photos.join}</div></div>)
+  end
+  review_notes = Array(metadata['review notes'])
+  unless review_notes.empty?
+    items = review_notes.map { |n| "<li>#{CGI.escapeHTML(n.to_s)}</li>" }.join
+    card_html << %(<div class="bg-amber-50 border border-amber-200 rounded-2xl p-6 mb-12 print:hidden"><h2 class="text-lg font-bold mb-2 text-amber-800">To check</h2><ul class="list-disc pl-5 text-amber-900 leading-7">#{items}</ul></div>)
+  end
+  html_output = html_output.gsub('<!-- __CARD_HTML__ -->') { card_html } if html_output
+
   # Inject Open Graph tags so shared links show a rich preview (e.g. in iMessage)
   og_tags = [
     %(<meta property="og:type" content="article" />),
@@ -89,8 +111,9 @@ recipe_files.each do |recipe_file|
     %(<meta property="og:url" content="#{SITE_URL}/#{filename}.html" />)
   ]
   og_tags << %(<meta property="og:description" content="#{CGI.escapeHTML(metadata['notes'].to_s)}" />) if metadata['notes']
-  if image_for_page
-    og_image = image_for_page.start_with?('http') ? image_for_page : "#{SITE_URL}/#{image_for_page}"
+  preview_image = image_for_page || card_thumbs.first
+  if preview_image
+    og_image = preview_image.start_with?('http') ? preview_image : "#{SITE_URL}/#{preview_image}"
     og_tags << %(<meta property="og:image" content="#{CGI.escapeHTML(og_image)}" />)
     og_tags << %(<meta name="twitter:card" content="summary_large_image" />)
   end
@@ -101,7 +124,7 @@ recipe_files.each do |recipe_file|
   # Use frontmatter image, or fall back to a local image file
   local_image = %w[jpg jpeg png webp].map { |ext| "#{filename}.#{ext}" }
                                      .find { |f| File.exist?(File.join(RECIPES_DIR, f)) }
-  image = metadata['image'] || local_image
+  image = metadata['image'] || local_image || card_thumbs.first
 
   recipes_data << {
     'filename' => filename,
